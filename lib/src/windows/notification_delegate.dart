@@ -4,7 +4,7 @@ import 'package:flutter/src/widgets/_window.dart';
 import 'package:flutter/widgets.dart';
 
 /// Delegate for handling notification window lifecycle events
-class NotificationWindowDelegate extends RegularWindowControllerDelegate {
+class NotificationWindowDelegate extends WindowControllerDelegate {
   /// Creates a delegate with the specified callbacks
   NotificationWindowDelegate({required this.onDestroyed});
 

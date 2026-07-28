@@ -5,7 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:steam_notifications/steam_notifications.dart';
 
-class MainWindowDelegate extends RegularWindowControllerDelegate {
+class MainWindowDelegate extends WindowControllerDelegate {
   @override
   void onWindowDestroyed() {
     // Exit application when main window is closed
@@ -20,7 +20,7 @@ void main() async {
   // app minimises to the system tray).
   await SteamNotifications.initialize(config: _buildConfig());
 
-  final controller = RegularWindowController(
+  final controller = WindowController(
     size: const Size(800, 600),
     title: 'Steam Notifications Demo',
     delegate: MainWindowDelegate(),
@@ -31,7 +31,7 @@ void main() async {
       listenable: SteamNotifications.listenable,
       builder: (context, _) => ViewCollection(
         views: [
-          RegularWindow(
+          Window(
             controller: controller,
             child: const ExampleApp(),
           ),

@@ -50,7 +50,7 @@ class SteamNotificationService extends ChangeNotifier {
 
   SteamNotificationConfig _config = const SteamNotificationConfig();
   final List<ActiveNotificationEntry> _activeNotifications = [];
-  RegularWindowController? _stackController;
+  WindowController? _stackController;
   NotificationBuilder? _notificationBuilder;
 
   SteamNotificationConfig get config => _config;
@@ -65,7 +65,7 @@ class SteamNotificationService extends ChangeNotifier {
   /// Controller of the stack window, or `null` when no notifications
   /// are currently visible. Exposed so the root [ViewCollection]
   /// builder can render the window.
-  RegularWindowController? get stackController => _stackController;
+  WindowController? get stackController => _stackController;
 
   void configure(SteamNotificationConfig config) {
     _config = config;
@@ -141,7 +141,7 @@ class SteamNotificationService extends ChangeNotifier {
     final geometry = _resolveGeometry();
     if (geometry == null) return;
 
-    final controller = RegularWindowController(
+    final controller = WindowController(
       size: geometry.logicalSize,
       title: '',
       delegate: NotificationWindowDelegate(
@@ -191,7 +191,7 @@ class SteamNotificationService extends ChangeNotifier {
   }
 
   Future<void> _configureStackWindow(
-    RegularWindowController controller,
+    WindowController controller,
     _StackGeometry geometry,
     HWND? foreground,
   ) async {

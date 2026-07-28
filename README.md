@@ -209,7 +209,7 @@ flutter run -d macos  # or windows, linux
 
 ## Technical Notes
 
-- Uses Flutter's `RegularWindow` and `RegularWindowController` APIs
+- Uses Flutter's `Window` and `WindowController` APIs
 - Each notification runs in its own window via `runWidget()`
 - Notifications don't steal focus from the main application
 - Window positions are calculated based on screen size and stack index

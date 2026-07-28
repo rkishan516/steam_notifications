@@ -66,7 +66,7 @@ export 'src/theme/steam_theme.dart';
 ///   builder: (context, _) => ViewCollection(
 ///     views: [
 ///       if (mainController != null)
-///         RegularWindow(controller: mainController, child: MyApp()),
+///         Window(controller: mainController, child: MyApp()),
 ///       ...SteamNotifications.buildNotificationViews(),
 ///     ],
 ///   ),

@@ -8,7 +8,7 @@ import 'package:flutter/src/widgets/_window.dart';
 /// The entire stack of active notifications shares this single window;
 /// the [child] is typically a `StackView` supplied by
 /// `SteamNotifications.buildNotificationViews`.
-class NotificationWindow extends RegularWindow {
+class NotificationWindow extends Window {
   NotificationWindow({
     required super.controller,
     required super.child,
