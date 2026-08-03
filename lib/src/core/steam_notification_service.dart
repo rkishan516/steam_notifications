@@ -138,26 +138,36 @@ class SteamNotificationService extends ChangeNotifier {
   }
 
   Future<void> _createStackWindow(HWND? foreground) async {
-    final geometry = _resolveGeometry();
-    if (geometry == null) return;
-
-    final controller = WindowController(
-      size: geometry.logicalSize,
-      title: '',
-      delegate: NotificationWindowDelegate(
-        onDestroyed: _handleWindowDestroyed,
-      ),
-    );
-
-    _stackController = controller;
-    notifyListeners();
+    if (_resolveGeometry() == null) return;
 
     // Defer native Win32 calls to the next event loop turn so they don't
-    // re-enter the scheduler during a post-frame callback.
+    // re-enter the scheduler during a post-frame callback. Creating the
+    // window pumps a nested frame, so the constructor defers too.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Timer.run(() async {
+        // State can change while deferred: bail if a window now exists
+        // or everything was dismissed, and re-resolve geometry.
+        if (_stackController != null) return;
+        final currentGeometry = _resolveGeometry();
+        if (currentGeometry == null) return;
+
+        final controller = WindowController(
+          size: currentGeometry.logicalSize,
+          title: '',
+          delegate: NotificationWindowDelegate(
+            onDestroyed: _handleWindowDestroyed,
+          ),
+        );
+
+        _stackController = controller;
+        notifyListeners();
+
+        // Let the new view paint before `_configureStackWindow` calls
+        // `show()`, otherwise the window is revealed unpainted.
+        await WidgetsBinding.instance.endOfFrame;
+
         if (!identical(_stackController, controller)) return;
-        await _configureStackWindow(controller, geometry, foreground);
+        await _configureStackWindow(controller, currentGeometry, foreground);
       });
     });
   }
