@@ -111,7 +111,9 @@ class SteamNotificationConfig {
   final String? soundAssetPath;
 
   /// Optional theme applied to the notification window. When `null` the
-  /// built-in Steam theme is used.
+  /// built-in Steam theme is used. Sender names and default avatars use
+  /// `colorScheme.secondary`; the lines between notifications use
+  /// `dividerColor`.
   final ThemeData? themeData;
 
   /// Optional decoration applied to the stack window (border, surface

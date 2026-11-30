@@ -133,7 +133,7 @@ class NotificationAvatar extends StatelessWidget {
       return _buildImageAvatar();
     }
 
-    return _buildDefaultAvatar();
+    return _buildDefaultAvatar(context);
   }
 
   Widget _buildImageAvatar() {
@@ -144,13 +144,13 @@ class NotificationAvatar extends StatelessWidget {
       image = Image.network(
         url,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildDefaultAvatarContent(),
+        errorBuilder: (context, _, __) => _buildDefaultAvatarContent(context),
       );
     } else {
       image = Image.asset(
         url,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _buildDefaultAvatarContent(),
+        errorBuilder: (context, _, __) => _buildDefaultAvatarContent(context),
       );
     }
 
@@ -161,21 +161,21 @@ class NotificationAvatar extends StatelessWidget {
     );
   }
 
-  Widget _buildDefaultAvatar() {
+  Widget _buildDefaultAvatar(BuildContext context) {
     return SizedBox(
       width: size,
       height: size,
-      child: ClipOval(child: _buildDefaultAvatarContent()),
+      child: ClipOval(child: _buildDefaultAvatarContent(context)),
     );
   }
 
-  Widget _buildDefaultAvatarContent() {
+  Widget _buildDefaultAvatarContent(BuildContext context) {
     return Container(
       color: SteamColors.backgroundTertiary,
       child: Icon(
         Icons.person,
         size: size * 0.6,
-        color: SteamColors.accentBlue,
+        color: Theme.of(context).colorScheme.secondary,
       ),
     );
   }

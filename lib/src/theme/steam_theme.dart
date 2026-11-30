@@ -7,6 +7,7 @@ ThemeData steamNotificationTheme() {
   return ThemeData.dark().copyWith(
     scaffoldBackgroundColor: Colors.transparent,
     canvasColor: Colors.transparent,
+    dividerColor: SteamColors.backgroundSecondary,
     colorScheme: const ColorScheme.dark(
       primary: SteamColors.accentGreen,
       secondary: SteamColors.accentBlue,
