@@ -6,6 +6,7 @@ import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/src/widgets/_window.dart';
+import 'package:flutter/src/widgets/_window_win32.dart' hide HWND;
 import 'package:flutter/widgets.dart';
 import 'package:win32/win32.dart';
 import 'package:window_decoration/window_decoration.dart';
@@ -148,28 +149,138 @@ class SteamNotificationService extends ChangeNotifier {
         // State can change while deferred: bail if a window now exists
         // or everything was dismissed, and re-resolve geometry.
         if (_stackController != null) return;
-        final currentGeometry = _resolveGeometry();
-        if (currentGeometry == null) return;
+        final geometry = _resolveGeometry();
+        if (geometry == null) return;
 
         final controller = WindowController(
-          size: currentGeometry.logicalSize,
+          size:
+              Platform.isWindows ? geometry.creationSize : geometry.logicalSize,
           title: '',
           delegate: NotificationWindowDelegate(
             onDestroyed: _handleWindowDestroyed,
           ),
         );
 
+        if (controller is! WindowControllerWin32) {
+          _stackController = controller;
+          notifyListeners();
+
+          // Let the new view paint before `_configureDecoratedWindow` calls
+          // `show()`, otherwise the window is revealed unpainted.
+          await WidgetsBinding.instance.endOfFrame;
+
+          if (!identical(_stackController, controller)) return;
+          await _configureDecoratedWindow(controller, geometry);
+          return;
+        }
+
+        final hwnd = _preparePopup(controller, geometry, foreground);
         _stackController = controller;
         notifyListeners();
 
-        // Let the new view paint before `_configureStackWindow` calls
-        // `show()`, otherwise the window is revealed unpainted.
+        // The first frame paints the new view; the second lets it reach
+        // the screen before the window is uncloaked.
+        await WidgetsBinding.instance.endOfFrame;
         await WidgetsBinding.instance.endOfFrame;
 
         if (!identical(_stackController, controller)) return;
-        await _configureStackWindow(controller, currentGeometry, foreground);
+        _setCloaked(hwnd, cloaked: false);
       });
     });
+  }
+
+  /// Turns the regular window the engine created into a borderless popup
+  /// that never takes focus, and places it before its first frame.
+  HWND _preparePopup(
+    WindowControllerWin32 controller,
+    _StackGeometry geometry,
+    HWND? foreground,
+  ) {
+    controller.addWindowsMessageHandler(_handleStackMessage);
+    final hwnd = HWND(controller.windowHandle);
+    SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP);
+    SetWindowLongPtr(hwnd, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    _applyBounds(hwnd, geometry, foreground, SWP_FRAMECHANGED);
+
+    // The engine shows the window with SW_SHOWNORMAL on its first frame,
+    // which activates it despite WS_EX_NOACTIVATE. Showing it cloaked
+    // first turns that call into a no-op.
+    _setCloaked(hwnd, cloaked: true);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    return hwnd;
+  }
+
+  int? _handleStackMessage(HWND hwnd, int message, int wParam, int lParam) {
+    switch (message) {
+      case WM_MOUSEACTIVATE:
+        return _kMaNoActivate;
+      case WM_DPICHANGED:
+        // Keep the bounds computed for the new scale rather than the
+        // system's suggestion, and make the view pick the scale up.
+        _refreshViewScale(hwnd);
+        Timer.run(() => _updateStackWindow(_foregroundWindow()));
+        return 0;
+      case WM_DISPLAYCHANGE:
+        Timer.run(() => _updateStackWindow(_foregroundWindow()));
+      case WM_SETTINGCHANGE when wParam == SPI_SETWORKAREA:
+        Timer.run(() => _updateStackWindow(_foregroundWindow()));
+    }
+    return null;
+  }
+
+  /// Resends WM_SIZE to the Flutter view: the engine only reads the view's
+  /// scale on resize, which ran before the window's scale changed.
+  void _refreshViewScale(HWND hwnd) {
+    final className = 'FlutterView'.toNativeUtf16();
+    final rect = calloc<RECT>();
+    try {
+      final view = FindWindowEx(hwnd, null, PCWSTR(className), null).value;
+      if (view.isNull || !GetClientRect(view, rect).value) return;
+      final width = rect.ref.right - rect.ref.left;
+      final height = rect.ref.bottom - rect.ref.top;
+      SendMessage(view, WM_SIZE, const WPARAM(0), LPARAM(height << 16 | width));
+    } finally {
+      calloc
+        ..free(className)
+        ..free(rect);
+    }
+  }
+
+  void _setCloaked(HWND hwnd, {required bool cloaked}) {
+    final value = calloc<Int32>()..value = cloaked ? TRUE : FALSE;
+    try {
+      DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, value, sizeOf<Int32>());
+    } on WindowsException {
+      // Without composition the window is shown uncloaked.
+    } finally {
+      calloc.free(value);
+    }
+  }
+
+  /// Moves and resizes the stack in one call so its edge and content never
+  /// drift apart, and re-evaluates topmost against the live foreground.
+  void _applyBounds(
+    HWND hwnd,
+    _StackGeometry geometry,
+    HWND? foreground, [
+    SET_WINDOW_POS_FLAGS flags = const SET_WINDOW_POS_FLAGS(0),
+  ]) {
+    // Resize right after a composition so the redrawn frame lands in the
+    // same refresh as the new bounds instead of one stale frame later.
+    try {
+      DwmFlush();
+    } on WindowsException {
+      // Composition is off; nothing to line up with.
+    }
+    SetWindowPos(
+      hwnd,
+      _isFullscreenActive(foreground) ? HWND_NOTOPMOST : HWND_TOPMOST,
+      geometry.left,
+      geometry.top,
+      geometry.width,
+      geometry.height,
+      SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE | flags),
+    );
   }
 
   Future<void> _updateStackWindow(HWND? foreground) async {
@@ -180,55 +291,38 @@ class SteamNotificationService extends ChangeNotifier {
     if (geometry == null) return;
 
     try {
+      if (controller is WindowControllerWin32) {
+        _applyBounds(HWND(controller.windowHandle), geometry, foreground);
+        return;
+      }
       final window = DecoratedWindow.forController(controller);
       controller.setSize(geometry.logicalSize);
-      controller.setConstraints(
-        BoxConstraints(
-          minWidth: geometry.logicalSize.width,
-          minHeight: geometry.logicalSize.height,
-          maxWidth: geometry.logicalSize.width,
-          maxHeight: geometry.logicalSize.height,
-        ),
-      );
+      controller.setConstraints(BoxConstraints.tight(geometry.logicalSize));
       await window?.setPosition(geometry.physicalPosition);
-      // Re-evaluate topmost against the live foreground so the stack stops
-      // floating over a game that went fullscreen mid-stack (and starts
-      // floating again once it exits).
-      await _applyStackTopmost(window, foreground);
     } on StateError {
       // Window was destroyed concurrently; nothing to update.
     }
   }
 
-  Future<void> _configureStackWindow(
+  /// Configures the stack window off Windows through window_decoration.
+  Future<void> _configureDecoratedWindow(
     WindowController controller,
     _StackGeometry geometry,
-    HWND? foreground,
   ) async {
     try {
       controller.enableDecoratedWindow();
       controller.setSize(geometry.logicalSize);
       final window = DecoratedWindow.forController(controller);
-      // WS_EX_NOACTIVATE so clicks and z-order ops don't steal focus.
       await window?.setNoActivate(enabled: true);
       if (!identical(_stackController, controller)) return;
       await window?.setPosition(geometry.physicalPosition);
       if (!identical(_stackController, controller)) return;
-
-      controller.setConstraints(
-        BoxConstraints(
-          minWidth: geometry.logicalSize.width,
-          minHeight: geometry.logicalSize.height,
-          maxWidth: geometry.logicalSize.width,
-          maxHeight: geometry.logicalSize.height,
-        ),
-      );
-
+      controller.setConstraints(BoxConstraints.tight(geometry.logicalSize));
       await window?.setBackgroundColor(SteamColors.surface);
       if (!identical(_stackController, controller)) return;
       await window?.setSkipTaskbar(skip: true);
       if (!identical(_stackController, controller)) return;
-      await _applyStackTopmost(window, foreground);
+      await window?.setAlwaysOnTop(alwaysOnTop: true);
       if (!identical(_stackController, controller)) return;
       await window?.show();
     } on StateError {
@@ -245,18 +339,6 @@ class SteamNotificationService extends ChangeNotifier {
   /// The current foreground window, or `null` off Windows.
   HWND? _foregroundWindow() =>
       Platform.isWindows ? GetForegroundWindow() : null;
-
-  /// Brings the stack above normal windows so it isn't occluded by the
-  /// foreground app. Skips topmost while a fullscreen app is active to
-  /// avoid forcing an exclusive-fullscreen game out of fullscreen — a
-  /// safety net now that [show] suppresses notifications during
-  /// fullscreen, still re-checked on dismiss.
-  Future<void> _applyStackTopmost(
-    DecoratedWindow? window,
-    HWND? foreground,
-  ) async {
-    await window?.setAlwaysOnTop(alwaysOnTop: !_isFullscreenActive(foreground));
-  }
 
   /// Whether a fullscreen app is active — shell state (exclusive-mode /
   /// presentation) or a foreground window-rect (borderless) check.
@@ -344,67 +426,42 @@ class SteamNotificationService extends ChangeNotifier {
     final workArea = resolver.resolve();
     final dpr = workArea.devicePixelRatio;
 
-    final capacity = _config.stackCapacity;
-    final k = _activeNotifications.length.clamp(1, capacity);
-    final slotHeight = _slotHeight();
-    final slotWidth = _config.defaultWidth;
-
-    final slots = slotsForCount(k, capacity, _config.position);
-    final minSlot = slots.first;
-    final maxSlot = slots.last;
-    final visibleSlots = maxSlot - minSlot + 1;
-
-    final fullStackHeight = slotHeight * capacity;
-    final marginRight = _config.margin.right;
-    final marginBottom = _config.margin.bottom;
-    final marginLeft = _config.margin.left;
-    final marginTop = _config.margin.top;
-
-    final workAreaLogical = Size(
-      workArea.size.width / dpr,
-      workArea.size.height / dpr,
+    final slots = _activeNotifications.length.clamp(1, _config.stackCapacity);
+    final insets = _config.stackBorderInsets;
+    final margin = _config.margin;
+    final logicalSize = Size(
+      _config.defaultWidth + insets.horizontal,
+      slots * _slotHeight() + insets.vertical,
     );
 
-    final double anchorLeft;
-    final double anchorTop;
-    switch (_config.position) {
-      case NotificationPosition.bottomRight:
-        anchorLeft = workAreaLogical.width - marginRight - slotWidth;
-        anchorTop = workAreaLogical.height - marginBottom - fullStackHeight;
-      case NotificationPosition.bottomLeft:
-        anchorLeft = marginLeft;
-        anchorTop = workAreaLogical.height - marginBottom - fullStackHeight;
-      case NotificationPosition.topRight:
-        anchorLeft = workAreaLogical.width - marginRight - slotWidth;
-        anchorTop = marginTop;
-      case NotificationPosition.topLeft:
-        anchorLeft = marginLeft;
-        anchorTop = marginTop;
-    }
-
-    final borderInsets = _config.stackBorderInsets;
-    final windowLogicalTop =
-        anchorTop + minSlot * slotHeight - borderInsets.top;
-    final windowLogicalLeft = anchorLeft - borderInsets.left;
-    final windowLogicalSize = Size(
-      slotWidth + borderInsets.horizontal,
-      visibleSlots * slotHeight + borderInsets.vertical,
-    );
-
-    final physicalOrigin = Offset(
-      workArea.origin.dx + windowLogicalLeft * dpr,
-      workArea.origin.dy + windowLogicalTop * dpr,
-    );
-    final physicalSize = Size(
-      windowLogicalSize.width * dpr,
-      windowLogicalSize.height * dpr,
-    );
+    // Whole physical pixels measured from the work-area edges, so the
+    // window never pokes past them at any scale.
+    final width = (logicalSize.width * dpr).ceil();
+    final height = (logicalSize.height * dpr).ceil();
+    final left = switch (_config.position) {
+      NotificationPosition.bottomRight ||
+      NotificationPosition.topRight =>
+        workArea.right.round() - (margin.right * dpr).round() - width,
+      NotificationPosition.bottomLeft ||
+      NotificationPosition.topLeft =>
+        workArea.left.round() + (margin.left * dpr).round(),
+    };
+    final top = switch (_config.position) {
+      NotificationPosition.bottomRight ||
+      NotificationPosition.bottomLeft =>
+        workArea.bottom.round() - (margin.bottom * dpr).round() - height,
+      NotificationPosition.topRight ||
+      NotificationPosition.topLeft =>
+        workArea.top.round() + (margin.top * dpr).round(),
+    };
 
     return _StackGeometry(
-      logicalSize: windowLogicalSize,
-      physicalSize: physicalSize,
-      physicalPosition: physicalOrigin,
-      slotMinIndex: minSlot,
+      logicalSize: logicalSize,
+      devicePixelRatio: dpr,
+      left: left,
+      top: top,
+      width: width,
+      height: height,
     );
   }
 
@@ -439,7 +496,8 @@ class SteamNotificationService extends ChangeNotifier {
     final visible = k >= capacity ? capacity : k;
     final start = switch (position) {
       NotificationPosition.bottomRight ||
-      NotificationPosition.bottomLeft => capacity - visible,
+      NotificationPosition.bottomLeft =>
+        capacity - visible,
       NotificationPosition.topRight || NotificationPosition.topLeft => 0,
     };
     return [for (var i = start; i < start + visible; i++) i];
@@ -449,19 +507,36 @@ class SteamNotificationService extends ChangeNotifier {
 class _StackGeometry {
   const _StackGeometry({
     required this.logicalSize,
-    required this.physicalSize,
-    required this.physicalPosition,
-    required this.slotMinIndex,
+    required this.devicePixelRatio,
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
   });
 
+  /// Size of the stack content in logical pixels.
   final Size logicalSize;
-  final Size physicalSize;
-  final Offset physicalPosition;
+  final double devicePixelRatio;
 
-  /// Index of the first occupied slot within the conceptual full stack
-  /// (0..capacity-1). Used to offset the background artwork.
-  final int slotMinIndex;
+  /// Window bounds in physical pixels.
+  final int left;
+  final int top;
+  final int width;
+  final int height;
+
+  Offset get physicalPosition => Offset(left.toDouble(), top.toDouble());
+
+  /// Logical size to create the window with on Windows. The engine
+  /// truncates logical × scale, so the extra half pixel lands it exactly on
+  /// [width] × [height] and the first placement doesn't resize the view.
+  Size get creationSize => Size(
+        (width + 0.5) / devicePixelRatio,
+        (height + 0.5) / devicePixelRatio,
+      );
 }
+
+// `MA_NOACTIVATE` is not exported by the win32 package.
+const int _kMaNoActivate = 3;
 
 // `SHQueryUserNotificationState` reports the shell's global notification
 // state (including legacy exclusive-mode Direct3D fullscreen). It lives in
