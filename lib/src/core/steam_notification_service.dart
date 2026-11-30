@@ -13,6 +13,7 @@ import 'package:window_decoration/window_decoration.dart';
 
 import '../config/notification_config.dart';
 import '../config/notification_position.dart';
+import '../config/stack_corners.dart';
 import '../models/notification.dart';
 import '../theme/steam_colors.dart';
 import '../windows/notification_delegate.dart';
@@ -245,6 +246,7 @@ class SteamNotificationService extends ChangeNotifier {
     final hwnd = HWND(controller.windowHandle);
     SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP);
     SetWindowLongPtr(hwnd, GWL_EXSTYLE, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+    _applyCorners(hwnd);
     _applyBounds(hwnd, geometry, foreground, SWP_FRAMECHANGED);
 
     // The engine shows the window with SW_SHOWNORMAL on its first frame,
@@ -288,6 +290,40 @@ class SteamNotificationService extends ChangeNotifier {
       calloc
         ..free(className)
         ..free(rect);
+    }
+  }
+
+  void _applyCorners(HWND hwnd) {
+    final value = calloc<Uint32>();
+    try {
+      value.value = switch (_config.stackCorners) {
+        StackCorners.square => DWMWCP_DONOTROUND,
+        StackCorners.round => DWMWCP_ROUND,
+        StackCorners.roundSmall => DWMWCP_ROUNDSMALL,
+      };
+      DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        value,
+        sizeOf<Uint32>(),
+      );
+      final border = _config.stackBorderColor;
+      if (border != null) {
+        value.value =
+            (border.b * 255).round() << 16 |
+            (border.g * 255).round() << 8 |
+            (border.r * 255).round();
+        DwmSetWindowAttribute(
+          hwnd,
+          DWMWA_BORDER_COLOR,
+          value,
+          sizeOf<Uint32>(),
+        );
+      }
+    } on WindowsException {
+      // Windows 10 has neither attribute; corners stay square.
+    } finally {
+      calloc.free(value);
     }
   }
 

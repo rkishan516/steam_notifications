@@ -55,7 +55,6 @@ SteamNotificationConfig _buildConfig({
   ),
   stackDecorationBuilder: (context, activeCount) => BoxDecoration(
     color: const Color(0xFF1D1D1D),
-    borderRadius: BorderRadius.circular(8),
     boxShadow: const [
       BoxShadow(
         color: Color(0x99000000),

@@ -76,15 +76,16 @@ Configure the notification system during initialization or at runtime:
 await SteamNotifications.initialize(
   config: SteamNotificationConfig(
     position: NotificationPosition.bottomRight,
-    maxVisibleNotifications: 5,
+    stackCapacity: 3,
     defaultDuration: Duration(seconds: 5),
     animationDuration: Duration(milliseconds: 300),
     animationCurve: Curves.easeOutCubic,
     margin: EdgeInsets.all(16),
-    spacing: 12.0,
     defaultWidth: 340.0,
-    achievementHeight: 100.0,
     messageHeight: 80.0,
+    // Windows 11 rounds the window; keep the decoration's radius at zero.
+    stackCorners: StackCorners.round,
+    stackBorderColor: Color(0xFF242424),
   ),
 );
 

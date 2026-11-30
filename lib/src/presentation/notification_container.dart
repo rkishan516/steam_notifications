@@ -8,7 +8,7 @@ import 'message_view.dart';
 
 /// Per-notification content widget rendered inside the stack window.
 ///
-/// The outer surface (radius, shadow, border) is owned by the stack
+/// The outer surface (corners, border) is owned by the stack
 /// window via [SteamNotificationConfig.stackDecorationBuilder], so this
 /// widget renders only the notification's inner content plus a subtle
 /// hover scale and click-to-fire-onTap.

@@ -42,6 +42,7 @@ export 'package:flutter/src/widgets/_window.dart';
 // Export public API
 export 'src/config/notification_config.dart';
 export 'src/config/notification_position.dart';
+export 'src/config/stack_corners.dart';
 export 'src/core/notification_manager.dart'
     show NotificationManager, NotificationBuilder;
 export 'src/core/steam_notification_service.dart'
