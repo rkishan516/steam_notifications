@@ -149,8 +149,8 @@ class _StackContent extends StatelessWidget {
             right: 12,
             top: i * slotSize.height - 0.5,
             height: 1,
-            child: const IgnorePointer(
-              child: ColoredBox(color: SteamColors.backgroundSecondary),
+            child: IgnorePointer(
+              child: ColoredBox(color: Theme.of(context).dividerColor),
             ),
           ),
         if (background != null)

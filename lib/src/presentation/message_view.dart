@@ -86,7 +86,7 @@ class MessageView extends StatelessWidget {
                   Text(
                     notification.senderName!,
                     style: theme.textTheme.labelMedium?.copyWith(
-                      color: SteamColors.accentBlue,
+                      color: theme.colorScheme.secondary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
