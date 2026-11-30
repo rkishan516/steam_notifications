@@ -11,7 +11,6 @@ import 'notification_container.dart';
 BoxDecoration _defaultStackDecoration() {
   return BoxDecoration(
     color: SteamColors.surface,
-    borderRadius: BorderRadius.circular(8),
     border: Border.all(color: SteamColors.border),
     boxShadow: const [
       BoxShadow(
@@ -32,7 +31,7 @@ BoxDecoration _defaultStackDecoration() {
 ///
 /// Layout:
 ///   - Outer box uses [SteamNotificationConfig.stackDecorationBuilder]
-///     (radius, border, shadow, surface color).
+///     (border, surface color).
 ///   - Background layer uses [SteamNotificationConfig.stackBackgroundBuilder]
 ///     laid out across the full capacity × slot area. Slots that fall
 ///     outside the resized window are clipped, producing the partial-logo
@@ -77,7 +76,6 @@ class StackView extends StatelessWidget {
     final decoration =
         config.stackDecorationBuilder?.call(context, count) ??
         _defaultStackDecoration();
-    final borderRadius = _extractRadius(decoration);
 
     final background = config.stackBackgroundBuilder?.call(
       context,
@@ -100,19 +98,12 @@ class StackView extends StatelessWidget {
           capacity: capacity,
           slotMinIndex: minSlot,
           background: background,
-          borderRadius: borderRadius,
           notificationBuilder: notificationBuilder,
           onDismiss: onDismiss,
           revealed: revealed,
         ),
       ),
     );
-  }
-
-  BorderRadius _extractRadius(BoxDecoration decoration) {
-    final radius = decoration.borderRadius;
-    if (radius is BorderRadius) return radius;
-    return BorderRadius.zero;
   }
 }
 
@@ -124,7 +115,6 @@ class _StackContent extends StatelessWidget {
     required this.capacity,
     required this.slotMinIndex,
     required this.background,
-    required this.borderRadius,
     required this.notificationBuilder,
     required this.onDismiss,
     required this.revealed,
@@ -137,7 +127,6 @@ class _StackContent extends StatelessWidget {
   final int capacity;
   final int slotMinIndex;
   final Widget? background;
-  final BorderRadius borderRadius;
   final Widget Function(
     BuildContext,
     SteamNotification,

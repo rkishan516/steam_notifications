@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/work_area.dart';
 import 'notification_position.dart';
+import 'stack_corners.dart';
 
 /// Context passed to [StackBackgroundBuilder] describing the notification
 /// stack layout.
@@ -40,7 +41,9 @@ typedef StackBackgroundBuilder =
     Widget? Function(BuildContext context, StackBackgroundContext info);
 
 /// Builds the outer decoration of the notification stack window
-/// (radius, border, shadow, surface color).
+/// (border, surface color). Corners come from
+/// [SteamNotificationConfig.stackCorners]; keep the decoration's radius at
+/// zero, since the window can't show the pixels it would leave unpainted.
 typedef StackDecorationBuilder =
     BoxDecoration Function(BuildContext context, int activeCount);
 
@@ -61,6 +64,8 @@ class SteamNotificationConfig {
     this.soundAssetPath,
     this.themeData,
     this.stackDecorationBuilder,
+    this.stackCorners = StackCorners.round,
+    this.stackBorderColor,
     this.stackBorderInsets = const EdgeInsets.all(1),
     this.stackBackgroundBuilder,
     this.workAreaResolver,
@@ -109,9 +114,16 @@ class SteamNotificationConfig {
   /// built-in Steam theme is used.
   final ThemeData? themeData;
 
-  /// Optional decoration applied to the stack window (radius, border,
-  /// shadow). When `null` the built-in Steam decoration is used.
+  /// Optional decoration applied to the stack window (border, surface
+  /// color). When `null` the built-in Steam decoration is used.
   final StackDecorationBuilder? stackDecorationBuilder;
+
+  /// Corner style of the stack window, applied when the window is created.
+  final StackCorners stackCorners;
+
+  /// Color of the border Windows 11 draws along rounded corners. When
+  /// `null` the system's default border color is used.
+  final Color? stackBorderColor;
 
   /// Border insets of the stack decoration. The window is grown by these
   /// insets so the notification content keeps a slot-aligned size and
@@ -143,6 +155,8 @@ class SteamNotificationConfig {
     String? soundAssetPath,
     ThemeData? themeData,
     StackDecorationBuilder? stackDecorationBuilder,
+    StackCorners? stackCorners,
+    Color? stackBorderColor,
     EdgeInsets? stackBorderInsets,
     StackBackgroundBuilder? stackBackgroundBuilder,
     WorkAreaResolver? workAreaResolver,
@@ -162,6 +176,8 @@ class SteamNotificationConfig {
       themeData: themeData ?? this.themeData,
       stackDecorationBuilder:
           stackDecorationBuilder ?? this.stackDecorationBuilder,
+      stackCorners: stackCorners ?? this.stackCorners,
+      stackBorderColor: stackBorderColor ?? this.stackBorderColor,
       stackBorderInsets: stackBorderInsets ?? this.stackBorderInsets,
       stackBackgroundBuilder:
           stackBackgroundBuilder ?? this.stackBackgroundBuilder,
