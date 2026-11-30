@@ -86,7 +86,7 @@ class NotificationManagerState extends State<NotificationManager> {
       listenable: _service,
       builder: (context, _) {
         final controller = _service.stackController;
-        final entries = _service.activeNotifications;
+        final entries = _service.stackEntries;
         if (controller == null || entries.isEmpty) {
           return widget.child;
         }
@@ -99,6 +99,7 @@ class NotificationManagerState extends State<NotificationManager> {
               config: _service.config,
               notificationBuilder: _service.notificationBuilder,
               onDismiss: _service.dismiss,
+          revealed: _service.revealed,
             ),
           ),
           child: widget.child,

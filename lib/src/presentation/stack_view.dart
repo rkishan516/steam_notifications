@@ -45,11 +45,15 @@ class StackView extends StatelessWidget {
     required this.config,
     this.notificationBuilder,
     this.onDismiss,
+    this.revealed = true,
     super.key,
   });
 
   final List<ActiveNotificationEntry> entries;
   final SteamNotificationConfig config;
+
+  /// Whether the window is on screen; entry animations wait for it.
+  final bool revealed;
   final Widget Function(
     BuildContext context,
     SteamNotification notification,
@@ -99,6 +103,7 @@ class StackView extends StatelessWidget {
           borderRadius: borderRadius,
           notificationBuilder: notificationBuilder,
           onDismiss: onDismiss,
+          revealed: revealed,
         ),
       ),
     );
@@ -122,10 +127,12 @@ class _StackContent extends StatelessWidget {
     required this.borderRadius,
     required this.notificationBuilder,
     required this.onDismiss,
+    required this.revealed,
   });
 
   final List<ActiveNotificationEntry> entries;
   final SteamNotificationConfig config;
+  final bool revealed;
   final Size slotSize;
   final int capacity;
   final int slotMinIndex;
@@ -171,11 +178,9 @@ class _StackContent extends StatelessWidget {
           capacity: capacity,
           minSlot: slotMinIndex,
           insertDuration: config.animationDuration,
-          removeDuration: Duration(
-            milliseconds: (config.animationDuration.inMilliseconds * 0.7)
-                .round(),
-          ),
+          removeDuration: config.exitDuration,
           curve: config.animationCurve,
+          revealed: revealed,
           itemBuilder: (entry) => NotificationContainer(
             notification: entry.notification,
             config: config,
@@ -190,10 +195,13 @@ class _StackContent extends StatelessWidget {
 
 /// Lays out notifications as animated [Positioned] children:
 ///
-/// - Enter: new items slide up from below their rest slot and fade in.
-/// - Exit: removed items fade out while sliding slightly down.
+/// - Enter: new items slide up from below their rest slot and fade in,
+///   once the window is revealed.
+/// - Exit: dismissed items slide out to the right while fading; items
+///   pushed out by an overflow slide up and out with the stack.
 /// - Shift: when the stack overflows and remaining items move up a
-///   slot, their `top` animates via implicit [AnimatedPositioned].
+///   slot, their `top` animates via implicit [AnimatedPositioned]. When
+///   the window itself grows or shrinks they move with its edge instead.
 class _AnimatedStackItems extends StatefulWidget {
   const _AnimatedStackItems({
     required this.entries,
@@ -204,6 +212,7 @@ class _AnimatedStackItems extends StatefulWidget {
     required this.removeDuration,
     required this.curve,
     required this.itemBuilder,
+    required this.revealed,
   });
 
   final List<ActiveNotificationEntry> entries;
@@ -214,6 +223,7 @@ class _AnimatedStackItems extends StatefulWidget {
   final Duration removeDuration;
   final Curve curve;
   final Widget Function(ActiveNotificationEntry entry) itemBuilder;
+  final bool revealed;
 
   @override
   State<_AnimatedStackItems> createState() => _AnimatedStackItemsState();
@@ -232,17 +242,31 @@ class _AnimatedStackItemsState extends State<_AnimatedStackItems>
   @override
   void didUpdateWidget(covariant _AnimatedStackItems oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncEntries();
+    _syncEntries(windowChanged: widget.minSlot != oldWidget.minSlot);
+    if (widget.revealed && !oldWidget.revealed) {
+      for (final slot in _slots.values) {
+        if (slot.exitController == null &&
+            slot.enterController.status == AnimationStatus.dismissed) {
+          slot.enterController.forward();
+        }
+      }
+    }
   }
 
-  void _syncEntries() {
-    final currentIds = <String>{
-      for (final e in widget.entries) e.notification.id,
+  void _syncEntries({bool windowChanged = false}) {
+    final liveIds = <String>{
+      for (final e in widget.entries)
+        if (!e.exiting) e.notification.id,
+    };
+    final dismissedIds = <String>{
+      for (final e in widget.entries)
+        if (e.exiting) e.notification.id,
     };
 
     for (final id in _slots.keys.toList()) {
       final slot = _slots[id]!;
-      if (currentIds.contains(id) || slot.exitController != null) continue;
+      if (liveIds.contains(id) || slot.exitController != null) continue;
+      slot.slideRight = dismissedIds.contains(id);
       final exitController = AnimationController(
         vsync: this,
         duration: widget.removeDuration,
@@ -265,6 +289,7 @@ class _AnimatedStackItemsState extends State<_AnimatedStackItems>
       final existing = _slots[id];
       final worldSlot = widget.minSlot + i;
       if (existing == null) {
+        if (entry.exiting) continue;
         final enterController = AnimationController(
           vsync: this,
           duration: widget.insertDuration,
@@ -275,10 +300,15 @@ class _AnimatedStackItemsState extends State<_AnimatedStackItems>
           worldSlot: worldSlot,
           enterController: enterController,
         );
-        enterController.forward();
+        if (widget.revealed) enterController.forward();
       } else {
         existing.entry = entry;
         existing.index = i;
+        // When the window resizes, items move with its edge in the same
+        // frame; animating them would leave an empty band behind.
+        if (windowChanged && existing.worldSlot != worldSlot) {
+          existing.snap = true;
+        }
         existing.worldSlot = worldSlot;
       }
     }
@@ -297,6 +327,13 @@ class _AnimatedStackItemsState extends State<_AnimatedStackItems>
   Widget build(BuildContext context) {
     final slotHeight = widget.slotSize.height;
     final fullStackHeight = slotHeight * widget.capacity;
+    if (_slots.values.any((slot) => slot.snap)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final slot in _slots.values) {
+          slot.snap = false;
+        }
+      });
+    }
     // Outer layer is anchored in WORLD coordinates: when minSlot changes
     // (the window grows or shrinks) its translation snaps instantly so
     // child items keep their absolute screen position. That way an exit
@@ -316,7 +353,9 @@ class _AnimatedStackItemsState extends State<_AnimatedStackItems>
               for (final slot in _slots.values)
                 AnimatedPositioned(
                   key: ValueKey(slot.entry.notification.id),
-                  duration: widget.insertDuration,
+                  duration: slot.snap
+                      ? Duration.zero
+                      : widget.insertDuration,
                   curve: widget.curve,
                   left: 0,
                   right: 0,
@@ -360,6 +399,16 @@ class _AnimatedSlotView extends StatelessWidget {
       animation: animation,
       builder: (context, innerChild) {
         final enterT = curve.transform(slot.enterController.value);
+        if (exit != null && slot.slideRight) {
+          final exitT = Curves.easeInCubic.transform(exit.value);
+          return Opacity(
+            opacity: (enterT * (1 - exitT)).clamp(0.0, 1.0),
+            child: FractionalTranslation(
+              translation: Offset(exitT, 0),
+              child: innerChild,
+            ),
+          );
+        }
         final exitT = exit == null ? 0.0 : curve.transform(exit.value);
         // Enter slides up from below (y=slotH → 0). Exit continues the
         // same direction, sliding up and out (y=0 → -slotH).
@@ -393,6 +442,12 @@ class _AnimatedSlot {
   /// Stable when siblings exit and the window shrinks — only changes when
   /// this item itself actually moves between slots (e.g. overflow shift).
   int worldSlot;
+
+  /// Moves to [worldSlot] without animating for one frame.
+  bool snap = false;
+
+  /// Exits sideways (dismissed) rather than up (pushed out by an overflow).
+  bool slideRight = false;
 
   final AnimationController enterController;
   AnimationController? exitController;

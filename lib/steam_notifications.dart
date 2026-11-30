@@ -230,7 +230,7 @@ class SteamNotifications {
   /// lifecycle transitions (e.g. minimising the app to a system tray).
   static List<Widget> buildNotificationViews() {
     final controller = _service.stackController;
-    final entries = _service.activeNotifications;
+    final entries = _service.stackEntries;
     if (controller == null || entries.isEmpty) return const [];
     return [
       NotificationWindow(
@@ -241,6 +241,7 @@ class SteamNotifications {
           config: _service.config,
           notificationBuilder: _service.notificationBuilder,
           onDismiss: _service.dismiss,
+          revealed: _service.revealed,
         ),
       ),
     ];

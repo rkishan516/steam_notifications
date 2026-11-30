@@ -78,6 +78,10 @@ class SteamNotificationConfig {
   /// Animation curve for enter/exit transitions.
   final Curve animationCurve;
 
+  /// Duration of the exit animation, a little shorter than
+  /// [animationDuration] so dismissals feel snappier than arrivals.
+  Duration get exitDuration => animationDuration * 0.7;
+
   /// Maximum number of notifications visible at once. When exceeded, the
   /// oldest notification is dropped and the stack shifts up.
   final int stackCapacity;
