@@ -28,6 +28,10 @@ class ActiveNotificationEntry {
   final SteamNotification notification;
   Timer? dismissTimer;
 
+  /// Dismissed and playing its exit animation. It keeps its slot until the
+  /// stack settles, so the window doesn't shrink under the animation.
+  bool exiting = false;
+
   void cancelTimer() {
     dismissTimer?.cancel();
     dismissTimer = null;
@@ -53,15 +57,26 @@ class SteamNotificationService extends ChangeNotifier {
   final List<ActiveNotificationEntry> _activeNotifications = [];
   WindowController? _stackController;
   NotificationBuilder? _notificationBuilder;
+  Timer? _settleTimer;
+  bool _revealed = false;
 
   SteamNotificationConfig get config => _config;
 
   NotificationBuilder? get notificationBuilder => _notificationBuilder;
 
   List<ActiveNotificationEntry> get activeNotifications =>
+      List.unmodifiable(_activeNotifications.where((e) => !e.exiting));
+
+  int get activeCount => _activeNotifications.where((e) => !e.exiting).length;
+
+  /// Entries laid out in the stack window, including ones still playing
+  /// their exit animation.
+  List<ActiveNotificationEntry> get stackEntries =>
       List.unmodifiable(_activeNotifications);
 
-  int get activeCount => _activeNotifications.length;
+  /// Whether the stack window has painted and is on screen. Entry
+  /// animations wait for it so they aren't spent while it is hidden.
+  bool get revealed => _revealed;
 
   /// Controller of the stack window, or `null` when no notifications
   /// are currently visible. Exposed so the root [ViewCollection]
@@ -88,7 +103,12 @@ class SteamNotificationService extends ChangeNotifier {
     // fullscreen game, and it can't be shown over one anyway.
     if (_isFullscreenActive(foreground)) return;
 
-    final isFirst = _activeNotifications.isEmpty;
+    final previousSlots = _activeNotifications.length;
+
+    // Hand the slots of exiting entries to the new one rather than growing
+    // the window now and shrinking it again once they finish.
+    _settleTimer?.cancel();
+    _activeNotifications.removeWhere((e) => e.exiting);
 
     if (_activeNotifications.length >= _config.stackCapacity) {
       final dropped = _activeNotifications.removeAt(0);
@@ -102,40 +122,57 @@ class SteamNotificationService extends ChangeNotifier {
 
     notifyListeners();
 
-    if (isFirst) {
+    if (_stackController == null) {
       await _createStackWindow(foreground);
-    } else {
+    } else if (_activeNotifications.length != previousSlots) {
       await _updateStackWindow(foreground);
     }
   }
 
   void dismiss(String id) {
     final index = _activeNotifications.indexWhere(
-      (n) => n.notification.id == id,
+      (n) => n.notification.id == id && !n.exiting,
     );
     if (index == -1) return;
 
-    final active = _activeNotifications.removeAt(index);
-    active.cancelTimer();
-    active.notification.onDismiss?.call();
-
+    _beginExit(_activeNotifications[index]);
     notifyListeners();
-
-    if (_activeNotifications.isEmpty) {
-      _destroyStackWindow();
-    } else {
-      _updateStackWindow(_foregroundWindow());
-    }
+    _scheduleSettle();
   }
 
   void dismissAll() {
-    for (final active in _activeNotifications) {
-      active.cancelTimer();
-      active.notification.onDismiss?.call();
-    }
-    _activeNotifications.clear();
-    _destroyStackWindow();
+    final live = _activeNotifications.where((e) => !e.exiting).toList();
+    if (live.isEmpty) return;
+
+    live.forEach(_beginExit);
     notifyListeners();
+    _scheduleSettle();
+  }
+
+  void _beginExit(ActiveNotificationEntry entry) {
+    entry
+      ..cancelTimer()
+      ..exiting = true;
+    entry.notification.onDismiss?.call();
+  }
+
+  void _scheduleSettle() {
+    _settleTimer?.cancel();
+    _settleTimer = Timer(_config.exitDuration, _settle);
+  }
+
+  /// Drops exited entries and fits the window to what is left.
+  void _settle() {
+    final before = _activeNotifications.length;
+    _activeNotifications.removeWhere((e) => e.exiting);
+    if (_activeNotifications.isEmpty) {
+      _destroyStackWindow();
+      return;
+    }
+    if (_activeNotifications.length == before) return;
+
+    notifyListeners();
+    _updateStackWindow(_foregroundWindow());
   }
 
   Future<void> _createStackWindow(HWND? foreground) async {
@@ -171,6 +208,7 @@ class SteamNotificationService extends ChangeNotifier {
 
           if (!identical(_stackController, controller)) return;
           await _configureDecoratedWindow(controller, geometry);
+          _reveal(controller);
           return;
         }
 
@@ -185,8 +223,15 @@ class SteamNotificationService extends ChangeNotifier {
 
         if (!identical(_stackController, controller)) return;
         _setCloaked(hwnd, cloaked: false);
+        _reveal(controller);
       });
     });
+  }
+
+  void _reveal(WindowController controller) {
+    if (!identical(_stackController, controller)) return;
+    _revealed = true;
+    notifyListeners();
   }
 
   /// Turns the regular window the engine created into a borderless popup
@@ -331,6 +376,8 @@ class SteamNotificationService extends ChangeNotifier {
   }
 
   void _destroyStackWindow() {
+    _settleTimer?.cancel();
+    _revealed = false;
     _stackController?.destroy();
     _stackController = null;
     notifyListeners();
@@ -410,6 +457,8 @@ class SteamNotificationService extends ChangeNotifier {
   }
 
   void _handleWindowDestroyed() {
+    _settleTimer?.cancel();
+    _revealed = false;
     _stackController = null;
     for (final active in _activeNotifications) {
       active.cancelTimer();
