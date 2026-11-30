@@ -59,38 +59,43 @@ class _DisplaySizeWorkAreaResolver extends WorkAreaResolver {
   }
 }
 
+/// Resolves the primary monitor's work area and scale.
+///
+/// The scale must come from the same monitor as the work area: Flutter
+/// lists displays in enumeration order, so its first display can be another
+/// monitor with a different scale.
 class _Win32WorkAreaResolver extends WorkAreaResolver {
   const _Win32WorkAreaResolver();
 
   @override
   WorkAreaRect resolve() {
-    final display = WidgetsBinding.instance.platformDispatcher.displays.first;
-    final rect = calloc<RECT>();
+    final origin = calloc<POINT>();
+    final info = calloc<MONITORINFO>()..ref.cbSize = sizeOf<MONITORINFO>();
+    final dpiX = calloc<Uint32>();
+    final dpiY = calloc<Uint32>();
     try {
-      final ok = SystemParametersInfo(
-        SPI_GETWORKAREA,
-        0,
-        rect,
-        const SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-      );
-      if (!ok.value) {
-        return WorkAreaRect(
-          origin: Offset.zero,
-          size: display.size,
-          devicePixelRatio: display.devicePixelRatio,
-        );
+      final monitor = MonitorFromPoint(origin.ref, MONITOR_DEFAULTTOPRIMARY);
+      if (!GetMonitorInfo(monitor, info)) {
+        return const _DisplaySizeWorkAreaResolver().resolve();
       }
-      final r = rect.ref;
+      GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, dpiX, dpiY);
+      final r = info.ref.rcWork;
       return WorkAreaRect(
         origin: Offset(r.left.toDouble(), r.top.toDouble()),
         size: Size(
           (r.right - r.left).toDouble(),
           (r.bottom - r.top).toDouble(),
         ),
-        devicePixelRatio: display.devicePixelRatio,
+        devicePixelRatio: dpiX.value / 96,
       );
+    } on WindowsException {
+      return const _DisplaySizeWorkAreaResolver().resolve();
     } finally {
-      free(rect);
+      calloc
+        ..free(origin)
+        ..free(info)
+        ..free(dpiX)
+        ..free(dpiY);
     }
   }
 }
