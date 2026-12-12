@@ -11,7 +11,8 @@ import 'message_view.dart';
 /// The outer surface (corners, border) is owned by the stack
 /// window via [SteamNotificationConfig.stackDecorationBuilder], so this
 /// widget renders only the notification's inner content plus a subtle
-/// hover scale and click-to-fire-onTap.
+/// hover scale. A click on a notification with an `onTap` fires it and
+/// closes the notification.
 class NotificationContainer extends StatefulWidget {
   const NotificationContainer({
     required this.notification,
@@ -39,7 +40,10 @@ class _NotificationContainerState extends State<NotificationContainer> {
   bool _isHovered = false;
 
   void _handleTap() {
-    widget.notification.onTap?.call();
+    final onTap = widget.notification.onTap;
+    if (onTap == null) return;
+    widget.onDismiss();
+    onTap();
   }
 
   @override

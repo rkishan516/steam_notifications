@@ -127,7 +127,7 @@ SteamNotifications.showAchievement(
   progress: 0.75,                       // 0.0 to 1.0
   showUnlockedHeader: true,             // Show "ACHIEVEMENT UNLOCKED"
   duration: Duration(seconds: 5),       // Auto-dismiss duration
-  onTap: () => print('Tapped'),        // Tap callback
+  onTap: () => print('Tapped'),        // Tap callback, closes it
   onDismiss: () => print('Dismissed'), // Dismiss callback
 );
 ```
