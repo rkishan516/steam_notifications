@@ -227,6 +227,14 @@ class SteamNotificationService extends ChangeNotifier {
         _reveal(controller);
       });
     });
+
+    // With every app window minimized or closed, the engine reports the
+    // app hidden and stops frames, so the callback above would wait until
+    // a window comes back. The popup counts as visible once it exists,
+    // which starts frames again.
+    if (!WidgetsBinding.instance.framesEnabled) {
+      WidgetsBinding.instance.scheduleForcedFrame();
+    }
   }
 
   void _reveal(WindowController controller) {
