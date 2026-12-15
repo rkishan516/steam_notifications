@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config/notification_config.dart';
@@ -43,7 +45,11 @@ class _NotificationContainerState extends State<NotificationContainer> {
     final onTap = widget.notification.onTap;
     if (onTap == null) return;
     widget.onDismiss();
-    onTap();
+    // The engine is still handling the click on this window. A callback
+    // that opens a window runs timers while it waits for frames, and the
+    // dismissal can destroy this window under the click, so the callback
+    // waits until the click is handled.
+    Timer.run(onTap);
   }
 
   @override
